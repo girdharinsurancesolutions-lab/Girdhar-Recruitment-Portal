@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, Bell, Bot, BriefcaseBusiness, CheckCircle2, ChevronDown, CircleHelp, ClipboardCheck, FileCheck2, Home, Menu, MessageCircle, PhoneCall, Plus, Search, Settings, ShieldCheck, Users, X, TrendingUp, Clock3, Filter, Send, Sparkles } from 'lucide-react';
 import './styles.css';
+import { AuthProvider, useAuth } from './auth/AuthContext';
+import LoginPage from './auth/LoginPage';
 
 const initialLeads = [
   { id: 'TA-1001', name: 'Rahul Sharma', phone: '+91 98XXXXXX21', source: 'Facebook', city: 'Fazilka', status: 'New', date: 'Today' },
@@ -19,6 +21,13 @@ const nav = [
   { label: 'Onboarding', icon: ClipboardCheck },
   { label: 'Campaigns', icon: MessageCircle },
 ];
+
+function AppShell() {
+  const { user, loading, configured, signOut } = useAuth();
+  if (loading) return <div className="auth-loading">Loading secure workspace…</div>;
+  if (configured && !user) return <LoginPage />;
+  return <App />;
+}
 
 function App() {
   const [active, setActive] = useState('Overview');
@@ -50,8 +59,8 @@ function App() {
     </aside>
     {mobileNav&&<div className="scrim" onClick={()=>setMobileNav(false)}/>}
     <main className="main">
-      <header className="topbar"><button className="mobile-menu" onClick={()=>setMobileNav(true)}><Menu/></button><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="today-pill"><span className="live-dot"/> Recruitment workspace</span><button className="icon-btn" aria-label="Notifications"><Bell size={18}/><i/></button><div className="top-avatar">AK</div></div></header>
-      <div className="content">
+      <header className="topbar"><button className="mobile-menu" onClick={()=>setMobileNav(true)}><Menu/></button><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="today-pill"><span className="live-dot"/> Recruitment workspace</span><button className="icon-btn" aria-label="Notifications"><Bell size={18}/><i/></button><button className="signout-btn" onClick={()=>signOut()}>Sign out</button><div className="top-avatar">AK</div></div></header>
+      <div className="content">{!configured&&<div className="setup-banner"><b>Backend setup pending</b><span>Connect Supabase using the guide in docs/SUPABASE_SETUP.md. Demo workspace only — changes are not saved yet.</span></div>}
         <div className="page-heading"><div><div className="eyebrow">TATA AIA LIFE INSURANCE · RECRUITMENT OPERATIONS</div><h1>{active==='Overview'?'Recruitment Overview':active}</h1><p>Manage recruitment leads, AI assistance and advisor onboarding from one place.</p></div><button className="primary-btn" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add New Lead</button></div>
         {active==='Overview'||active==='Recruitment Leads'? <>
           <section className="stats-grid">{stats.map(s=><div className="stat-card" key={s.label}><div className="stat-top"><span>{s.label}</span><div className={'stat-icon '+s.tone}><s.icon size={19}/></div></div><div className="stat-value">{s.value}</div><div className="stat-foot"><span>{s.change}</span></div></div>)}</section>
@@ -68,4 +77,4 @@ function App() {
 function LeadTable({leads}) {
  return <div className="table-wrap"><table><thead><tr><th>LEAD ID</th><th>CANDIDATE</th><th>SOURCE</th><th>LOCATION</th><th>STATUS</th><th>ADDED</th></tr></thead><tbody>{leads.length?leads.map(l=><tr key={l.id}><td className="lead-id">{l.id}</td><td><b>{l.name}</b><small>{l.phone}</small></td><td>{l.source}</td><td>{l.city}</td><td><span className={'lead-status '+l.status.toLowerCase().replaceAll(' ','-')}>{l.status}</span></td><td>{l.date}</td></tr>):<tr><td colSpan="6" className="empty-state">No matching leads found.</td></tr>}</tbody></table></div>;
 }
-createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
+createRoot(document.getElementById('root')).render(<React.StrictMode><AuthProvider><AppShell/></AuthProvider></React.StrictMode>);
