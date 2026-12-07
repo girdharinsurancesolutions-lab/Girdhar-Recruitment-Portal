@@ -30,6 +30,7 @@ function AppShell() {
 }
 
 function App() {
+  const { signOut } = useAuth();
   const [active, setActive] = useState('Overview');
   const [leads, setLeads] = useState(initialLeads);
   const [query, setQuery] = useState('');
