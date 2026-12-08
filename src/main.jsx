@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, Bell, Bot, BriefcaseBusiness, CheckCircle2, ChevronDown, CircleHelp, ClipboardCheck, FileCheck2, Home, Menu, MessageCircle, PhoneCall, Plus, Search, Settings, ShieldCheck, Users, X, TrendingUp, Clock3, Filter, Send, Sparkles } from 'lucide-react';
 import './styles.css';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import LoginPage from './auth/LoginPage';
+import { supabase } from './lib/supabase';
 
 const initialLeads = [
   { id: 'TA-1001', name: 'Rahul Sharma', phone: '+91 98XXXXXX21', source: 'Facebook', city: 'Fazilka', status: 'New', date: 'Today' },
@@ -30,19 +31,41 @@ function AppShell() {
 }
 
 function App() {
-  const { signOut } = useAuth();
+  const { signOut, configured, user } = useAuth();
   const [active, setActive] = useState('Overview');
-  const [leads, setLeads] = useState(initialLeads);
+  const [leads, setLeads] = useState(configured ? [] : initialLeads);
+  const [leadsLoading, setLeadsLoading] = useState(configured);
+  const [dataError, setDataError] = useState('');
+  useEffect(() => {
+    if (!configured || !user) return;
+    let alive = true;
+    (async () => {
+      setLeadsLoading(true);
+      const { data, error } = await supabase.from('recruitment_leads').select('id,lead_code,full_name,phone,source,city,status,created_at').order('created_at', { ascending: false });
+      if (!alive) return;
+      if (error) setDataError(error.message);
+      else setLeads((data || []).map(row => ({ id: `TA-${row.lead_code}`, dbId: row.id, name: row.full_name, phone: row.phone, source: row.source, city: row.city || 'Not set', status: ({new:'New',contacted:'Contacted',qualified:'Qualified',documents_pending:'Documents Pending',verified:'Verified',onboarding:'Onboarding',appointed:'Appointed',rejected:'Rejected'})[row.status] || row.status, date: new Date(row.created_at).toLocaleDateString('en-IN') })));
+      setLeadsLoading(false);
+    })();
+    return () => { alive = false; };
+  }, [configured, user]);
   const [query, setQuery] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const filtered = useMemo(() => leads.filter(l => [l.name,l.phone,l.city,l.id,l.source].join(' ').toLowerCase().includes(query.toLowerCase())), [leads, query]);
-  const addLead = (e) => {
+  const addLead = async (e) => {
     e.preventDefault();
     if (!newName.trim() || !newPhone.trim()) return;
-    setLeads([{ id: 'TA-' + (1000 + leads.length + 1), name: newName.trim(), phone: newPhone.trim(), source: 'Manual', city: 'Not set', status: 'New', date: 'Just now' }, ...leads]);
+    if (configured) {
+      const { data, error } = await supabase.from('recruitment_leads').insert({ full_name: newName.trim(), phone: newPhone.trim(), source: 'Manual', city: null, status: 'new' }).select('id,lead_code,full_name,phone,source,city,status,created_at').single();
+      if (error) { setDataError(error.message); return; }
+      const row = data;
+      setLeads(current => [{ id: `TA-${row.lead_code}`, dbId: row.id, name: row.full_name, phone: row.phone, source: row.source, city: row.city || 'Not set', status: 'New', date: 'Just now' }, ...current]);
+    } else {
+      setLeads(current => [{ id: 'TA-' + (1000 + current.length + 1), name: newName.trim(), phone: newPhone.trim(), source: 'Manual', city: 'Not set', status: 'New', date: 'Just now' }, ...current]);
+    }
     setNewName(''); setNewPhone(''); setShowAdd(false); setActive('Recruitment Leads');
   };
   const stats = [
@@ -61,13 +84,13 @@ function App() {
     {mobileNav&&<div className="scrim" onClick={()=>setMobileNav(false)}/>}
     <main className="main">
       <header className="topbar"><button className="mobile-menu" onClick={()=>setMobileNav(true)}><Menu/></button><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="today-pill"><span className="live-dot"/> Recruitment workspace</span><button className="icon-btn" aria-label="Notifications"><Bell size={18}/><i/></button><button className="signout-btn" onClick={()=>signOut()}>Sign out</button><div className="top-avatar">AK</div></div></header>
-      <div className="content">{!configured&&<div className="setup-banner"><b>Backend setup pending</b><span>Connect Supabase using the guide in docs/SUPABASE_SETUP.md. Demo workspace only — changes are not saved yet.</span></div>}
+      <div className="content">{!configured&&<div className="setup-banner"><b>Backend setup pending</b><span>Connect Supabase using the guide in docs/SUPABASE_SETUP.md. Demo workspace only — changes are not saved yet.</span></div>}{configured&&dataError&&<div className="setup-banner"><b>Database notice</b><span>{dataError}</span></div>}
         <div className="page-heading"><div><div className="eyebrow">TATA AIA LIFE INSURANCE · RECRUITMENT OPERATIONS</div><h1>{active==='Overview'?'Recruitment Overview':active}</h1><p>Manage recruitment leads, AI assistance and advisor onboarding from one place.</p></div><button className="primary-btn" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add New Lead</button></div>
         {active==='Overview'||active==='Recruitment Leads'? <>
           <section className="stats-grid">{stats.map(s=><div className="stat-card" key={s.label}><div className="stat-top"><span>{s.label}</span><div className={'stat-icon '+s.tone}><s.icon size={19}/></div></div><div className="stat-value">{s.value}</div><div className="stat-foot"><span>{s.change}</span></div></div>)}</section>
           <section className="middle-grid"><div className="panel pipeline-panel"><div className="panel-head"><div><h2>Recruitment pipeline</h2><p>Lead movement at a glance</p></div><span className="period-tag">Current snapshot</span></div><div className="pipeline">{[{name:'New',n:leads.filter(x=>x.status==='New').length,c:'p-blue'},{name:'Contacted',n:leads.filter(x=>x.status==='Contacted').length,c:'p-purple'},{name:'Qualified',n:leads.filter(x=>x.status==='Qualified').length,c:'p-green'},{name:'Onboarding',n:leads.filter(x=>x.status==='Onboarding').length,c:'p-orange'}].map(p=><div className="pipeline-row" key={p.name}><div className="pipeline-label"><span className={'pipeline-dot '+p.c}/>{p.name}</div><div className="pipeline-track"><div className={'pipeline-fill '+p.c} style={{width:Math.max(8,(p.n/Math.max(1,leads.length))*100)+'%'}}/></div><b>{p.n}</b></div>)}</div></div>
           <div className="panel agents-panel"><div className="panel-head"><div><h2>AI Agent team</h2><p>Automation readiness</p></div><span className="status-badge status-planned">Setup phase</span></div><div className="agent-row"><div className="agent-avatar riya"><Bot size={19}/></div><div className="agent-info"><b>Riya · Recruitment Caller</b><span>Lead calling & follow-ups</span></div><span className="agent-state">Planned</span></div><div className="agent-row"><div className="agent-avatar docs"><FileCheck2 size={19}/></div><div className="agent-info"><b>Document Verification</b><span>Document checklist & review</span></div><span className="agent-state">Planned</span></div><div className="agent-row"><div className="agent-avatar process"><ClipboardCheck size={19}/></div><div className="agent-info"><b>Recruitment Processing</b><span>Final onboarding coordination</span></div><span className="agent-state">Planned</span></div></div></section>
-          <section className="panel leads-panel"><div className="panel-head leads-head"><div><h2>Recent recruitment leads</h2><p>Latest candidates captured in this workspace</p></div><button className="text-btn" onClick={()=>setActive('Recruitment Leads')}>View all leads ↗</button></div><div className="table-tools"><div className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search name, phone, city or ID..."/></div><button className="filter-btn"><Filter size={15}/> Filter</button></div><LeadTable leads={filtered}/></section>
+          <section className="panel leads-panel"><div className="panel-head leads-head"><div><h2>Recent recruitment leads</h2><p>Latest candidates captured in this workspace</p></div><button className="text-btn" onClick={()=>setActive('Recruitment Leads')}>View all leads ↗</button></div><div className="table-tools"><div className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search name, phone, city or ID..."/></div><button className="filter-btn"><Filter size={15}/> Filter</button></div>{leadsLoading?<div className="empty-state">Loading saved leads…</div>:<LeadTable leads={filtered}/>}</section>
         </>:<section className="panel placeholder-panel"><div className="placeholder-icon"><Sparkles size={25}/></div><h2>{active} workspace</h2><p>This module is included in the portal plan. Its live integration will be configured in the next build phase.</p><div className="module-note"><CheckCircle2 size={17}/> Dashboard foundation created <span>·</span> Integrations pending</div><button className="primary-btn" onClick={()=>setActive('Overview')}>Back to Overview</button></section>}
         <footer>© 2026 Girdhar Insurance Solutions <span>·</span> Internal recruitment workspace <span className="footer-right">Build 0.1.0 · Preview</span></footer>
       </div>
